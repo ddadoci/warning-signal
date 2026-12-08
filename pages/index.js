@@ -6,6 +6,7 @@ export default function App() {
   const [phase, setPhase] = useState("input");
   const [inputText, setInputText] = useState("");
   const [result, setResult] = useState(null);
+  const [streaming, setStreaming] = useState(false); // 결과가 아직 생성 중인지
   const [error, setError] = useState(null);
   const [checked, setChecked] = useState({});
   const [dragOver, setDragOver] = useState(false);
@@ -142,11 +143,23 @@ export default function App() {
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let fullText = "";
+      let shown = false;
 
+      // 생성되는 대로 부분 결과를 화면에 바로 표시 (전체 완료를 기다리지 않음)
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
         fullText += decoder.decode(value, { stream: true });
+        if (fullText.includes("__MAX_TOKENS__")) continue;
+        const partial = parsePartialJSON(fullText);
+        if (partial && typeof partial.identity === "string" && partial.identity.length > 0) {
+          setResult(partial);
+          if (!shown) {
+            shown = true;
+            setStreaming(true);
+            setPhase("result");
+          }
+        }
       }
 
       fullText += decoder.decode(); // flush buffered bytes
@@ -162,8 +175,11 @@ export default function App() {
         throw new Error(`파싱 오류: ${e.message} | 응답: ${fullText.slice(0, 120)}`);
       }
       setResult(parsed);
+      setStreaming(false);
       setPhase("result");
     } catch (e) {
+      setStreaming(false);
+      setResult(null);
       setError(e.message || "분석 중 오류가 발생했습니다. 다시 시도해주세요.");
       setPhase("input");
     }
@@ -273,6 +289,12 @@ export default function App() {
             <div ref={heroRef} style={css.resultHero}>
               <div style={css.resultHeroTag}>PERSONAL WARNING SIGNAL SYSTEM</div>
               <div style={css.resultHeroTitle}>{result.identity}</div>
+              {streaming && (
+                <div style={{ display: "flex", alignItems: "center", gap: 8, margin: "4px 0 12px", fontFamily: "'DM Mono', monospace", fontSize: 11, color: "#888", letterSpacing: "0.08em" }}>
+                  <div style={{ ...css.spinner, width: 12, height: 12 }} />
+                  나머지 신호를 이어서 분석 중입니다…
+                </div>
+              )}
               <div style={css.resultHeroScore}>
                 <span style={{ ...css.scoreNum, color: statusColor }}>{total}</span>
                 <span style={{ ...css.scoreLabel, color: statusColor }}>{statusLabel}</span>
@@ -300,7 +322,7 @@ export default function App() {
             <div ref={checklistRef} style={{ background: "#0a0a0a" }}>
               <div style={{ padding: "16px 0 8px", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
                 <span style={{ fontFamily: "'DM Mono', monospace", fontSize: 10, color: "#777", letterSpacing: "0.12em" }}>// 위기 신호 체크리스트</span>
-                <button onClick={handleDownload} style={css.downloadBtn}>↓ 엑셀 저장</button>
+                {!streaming && <button onClick={handleDownload} style={css.downloadBtn}>↓ 엑셀 저장</button>}
               </div>
               <SignalBlock id="s1" tag="STAGE 01" label="초기 경보" accent="#FFD700"
                 items={result.stage1} checked={checked} onToggle={toggleCheck} />
@@ -397,7 +419,8 @@ export default function App() {
               </div>
             )}
 
-            {/* Share block */}
+            {/* Share block — 생성 완료 후에만 표시 */}
+            {!streaming && (<>
             <div style={css.shareBlock}>
               <div style={css.blockLabel}>// 공유하기</div>
               <p style={css.shareDesc}>내 위기 신호 체계가 생겼다면, 주변에도 알려보세요.</p>
@@ -434,6 +457,7 @@ export default function App() {
               <button onClick={() => { setPhase("input"); setResult(null); setChecked({}); }} style={css.ctaBtnWhite}>처음으로</button>
               <button onClick={() => { setPhase("input"); setResult(null); setChecked({}); }} style={css.ctaBtnBlack}>정보 추가하고 재분석 →</button>
             </div>
+            </>)}
 
             <Footer />
           </div>
@@ -536,6 +560,63 @@ export default function App() {
       </div>
     </>
   );
+}
+
+// 스트리밍 중인 미완성 JSON을 "지금까지 완성된 부분"까지 잘라 닫아서 파싱한다.
+// 실패하면 null. 진행 중인 문자열 값은 그대로 이어서 보여준다(타자 효과).
+function parsePartialJSON(src) {
+  const s = src.trim();
+  if (!s.startsWith("{")) return null;
+  const stack = []; // 닫는 괄호 목록
+  let inStr = false, esc = false, strIsValue = false;
+  let lastSig = ""; // 문자열 밖 마지막 의미있는 문자
+  let cut = -1, cutStack = null;
+  const close = (st) => st.slice().reverse().join("");
+
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === '"') {
+        inStr = false; lastSig = '"';
+        if (strIsValue) { cut = i + 1; cutStack = stack.slice(); }
+      }
+      continue;
+    }
+    if (c === " " || c === "\n" || c === "\r" || c === "\t") continue;
+    if (c === '"') {
+      inStr = true;
+      const top = stack[stack.length - 1];
+      strIsValue = lastSig === ":" || top === "]";
+    } else if (c === "{") stack.push("}");
+    else if (c === "[") stack.push("]");
+    else if (c === "}" || c === "]") {
+      stack.pop();
+      cut = i + 1; cutStack = stack.slice();
+    } else if (c === ",") {
+      cut = i; cutStack = stack.slice();
+    }
+    lastSig = c;
+  }
+
+  const tryParse = (t) => { try { return JSON.parse(t); } catch { return null; } };
+
+  // 1) 값 문자열이 진행 중이면 그 문자열까지 포함해서 시도
+  if (inStr && strIsValue) {
+    let t = s;
+    if (esc) t = t.slice(0, -1);
+    // 깨진 유니코드 이스케이프(\u12) 제거
+    t = t.replace(/\\u[0-9a-fA-F]{0,3}$/, "");
+    const r = tryParse(t + '"' + close(stack));
+    if (r) return r;
+  }
+  // 2) 마지막으로 완성된 지점까지 잘라서 시도
+  if (cut > 0) {
+    const r = tryParse(s.slice(0, cut) + close(cutStack));
+    if (r) return r;
+  }
+  return null;
 }
 
 function Nav() {
