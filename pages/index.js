@@ -403,27 +403,27 @@ export default function App() {
               <p style={css.shareDesc}>내 위기 신호 체계가 생겼다면, 주변에도 알려보세요.</p>
               <div style={css.shareRow}>
                 <button onClick={() => {
-                  const text = `나만의 위기 신호 체크리스트를 만들었어요.\n\n${result.identity}\n\ncheckmywarning.com`;
+                  const text = `나만의 위기 신호 체크리스트를 만들었어요.\n\n${result.identity}\n\n${window.location.origin}`;
                   const url = `https://twitter.com/intent/tweet?text=${encodeURIComponent(text)}`;
                   window.open(url, "_blank");
                 }} style={css.shareBtn}>
                   𝕏 트위터/X
                 </button>
                 <button onClick={() => {
-                  const text = `나만의 위기 신호 체크리스트를 만들었어요.\n\n${result.identity}\n\ncheckmywarning.com`;
-                  const url = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent("https://checkmywarning.com")}&quote=${encodeURIComponent(text)}`;
+                  const text = `나만의 위기 신호 체크리스트를 만들었어요.\n\n${result.identity}\n\n${window.location.origin}`;
+                  const url = `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(window.location.origin)}&quote=${encodeURIComponent(text)}`;
                   window.open(url, "_blank");
                 }} style={css.shareBtn}>
                   f 페이스북
                 </button>
                 <button onClick={() => {
-                  const text = `나만의 위기 신호 체크리스트를 만들었어요.\n\n"${result.identity}"\n\ncheckmywarning.com에서 직접 만들어보세요.`;
+                  const text = `나만의 위기 신호 체크리스트를 만들었어요.\n\n"${result.identity}"\n\n${window.location.origin} 에서 직접 만들어보세요.`;
                   navigator.clipboard.writeText(text).then(() => alert("복사됐어요! 어디든 붙여넣기하세요."));
                 }} style={css.shareBtn}>
                   ⎘ 텍스트 복사
                 </button>
                 <button onClick={() => {
-                  navigator.clipboard.writeText("https://checkmywarning.com").then(() => alert("링크가 복사됐어요!"));
+                  navigator.clipboard.writeText(window.location.origin).then(() => alert("링크가 복사됐어요!"));
                 }} style={{ ...css.shareBtn, color: "#fff", borderColor: "#333" }}>
                   🔗 링크 복사
                 </button>
