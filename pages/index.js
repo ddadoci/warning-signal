@@ -58,13 +58,28 @@ export default function App() {
       if (name.endsWith(".png") || name.endsWith(".jpg") || name.endsWith(".jpeg")) {
         const id = Date.now() + Math.random();
         setUploadedFiles((f) => [...f, { id, label: file.name }]);
-        const reader = new FileReader();
-        reader.onload = (e) => {
-          const base64 = e.target.result.split(",")[1];
-          const mimeType = name.endsWith(".png") ? "image/png" : "image/jpeg";
-          setUploadedImages((prev) => [...prev, { name: file.name, data: base64, mimeType }]);
+        // 업로드·분석 속도를 위해 긴 변 1568px 이하 JPEG로 축소 (Claude 권장 최대 해상도)
+        const url = URL.createObjectURL(file);
+        const img = new Image();
+        img.onload = () => {
+          const MAX = 1568;
+          const scale = Math.min(1, MAX / Math.max(img.width, img.height));
+          const canvas = document.createElement("canvas");
+          canvas.width = Math.round(img.width * scale);
+          canvas.height = Math.round(img.height * scale);
+          const ctx = canvas.getContext("2d");
+          ctx.fillStyle = "#fff";
+          ctx.fillRect(0, 0, canvas.width, canvas.height);
+          ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+          const base64 = canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+          URL.revokeObjectURL(url);
+          setUploadedImages((prev) => [...prev, { name: file.name, data: base64, mimeType: "image/jpeg" }]);
         };
-        reader.readAsDataURL(file);
+        img.onerror = () => {
+          URL.revokeObjectURL(url);
+          setUploadedFiles((f) => f.map((item) => item.id === id ? { id, label: `${file.name} (오류)` } : item));
+        };
+        img.src = url;
         return;
       }
 
