@@ -165,7 +165,7 @@ export default function App() {
         const { done, value } = await reader.read();
         if (done) break;
         fullText += decoder.decode(value, { stream: true });
-        if (fullText.includes("__MAX_TOKENS__")) continue;
+        if (fullText.includes("__MAX_TOKENS__") || fullText.includes("__REFUSAL__")) continue;
         const partial = parsePartialJSON(fullText);
         if (partial && typeof partial.identity === "string" && partial.identity.length > 0) {
           setResult(partial);
@@ -179,6 +179,9 @@ export default function App() {
 
       fullText += decoder.decode(); // flush buffered bytes
 
+      if (fullText.includes("__REFUSAL__")) {
+        throw new Error("이 입력으로는 분석을 진행할 수 없었습니다. 내용을 조금 바꿔서 다시 시도해주세요.");
+      }
       if (fullText.includes("__MAX_TOKENS__")) {
         throw new Error("입력 데이터가 너무 많습니다. 파일을 줄이거나 텍스트 일부를 삭제 후 다시 시도해주세요.");
       }
